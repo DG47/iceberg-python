@@ -106,6 +106,19 @@ def test_inspect_entries_and_files_with_data_file_without_metrics(catalog: InMem
     assert files[0]["column_sizes"] is None
 
 
+def test_inspect_entries_and_files_readable_metrics_of_nested_field(catalog: InMemoryCatalog) -> None:
+    arrow_schema = pa.schema([pa.field("id", pa.int64()), pa.field("s", pa.struct([pa.field("x", pa.int32())]))])
+    tbl = catalog.create_table("default.nested_metrics", arrow_schema)
+    tbl.append(pa.table({"id": [1, 2], "s": [{"x": 5}, {"x": 7}]}, schema=arrow_schema))
+
+    for metadata_table in (tbl.inspect.entries(), tbl.inspect.files()):
+        readable_metrics = metadata_table.to_pylist()[0]["readable_metrics"]
+        assert list(readable_metrics) == ["id", "s.x"]
+        assert readable_metrics["s.x"]["value_count"] == 2
+        assert readable_metrics["s.x"]["lower_bound"] == 5
+        assert readable_metrics["s.x"]["upper_bound"] == 7
+
+
 def test_inspect_snapshots_operation_is_null_without_summary(catalog: InMemoryCatalog) -> None:
     schema = Schema(NestedField(1, "x", LongType(), required=False))
     tbl = catalog.create_table("default.snapshot_without_summary", schema)

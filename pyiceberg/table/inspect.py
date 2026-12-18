@@ -25,8 +25,9 @@ from pyiceberg.conversions import from_bytes
 from pyiceberg.expressions import AlwaysTrue, BooleanExpression
 from pyiceberg.manifest import DataFile, DataFileContent, ManifestContent, ManifestFile, PartitionFieldSummary
 from pyiceberg.partitioning import PartitionSpec
+from pyiceberg.schema import Schema
 from pyiceberg.table.snapshots import Snapshot, ancestors_of
-from pyiceberg.types import IcebergType, PrimitiveType
+from pyiceberg.types import IcebergType, NestedField, PrimitiveType
 from pyiceberg.utils.concurrent import ExecutorFactory
 from pyiceberg.utils.singleton import _convert_to_hashable_type
 
@@ -40,6 +41,15 @@ ALWAYS_TRUE = AlwaysTrue()
 
 def _readable_bound(field_type: IcebergType, bound: bytes | None) -> Any | None:
     return from_bytes(field_type, bound) if bound is not None and isinstance(field_type, PrimitiveType) else None
+
+
+def _readable_metrics_fields(schema: Schema) -> dict[str, NestedField]:
+    # Metrics are kept only for primitive fields, so nested columns are listed by their leaf fields, as in Java
+    return {
+        schema._lazy_id_to_name[field.field_id]: field
+        for field in schema._lazy_id_to_field.values()
+        if field.field_type.is_primitive
+    }
 
 
 class InspectTable:
@@ -188,8 +198,8 @@ class InspectTable:
                 ]
             )
 
-        for field in self.tbl.metadata.schema().fields:
-            readable_metrics_struct.append(pa.field(field.name, _readable_metrics_struct(field.field_type), nullable=False))
+        for name, field in _readable_metrics_fields(schema).items():
+            readable_metrics_struct.append(pa.field(name, _readable_metrics_struct(field.field_type), nullable=False))
 
         partition_record = self.tbl.metadata.specs_struct()
         pa_record_struct = schema_to_pyarrow(partition_record)
@@ -240,7 +250,7 @@ class InspectTable:
                 lower_bounds = entry.data_file.lower_bounds or {}
                 upper_bounds = entry.data_file.upper_bounds or {}
                 readable_metrics = {
-                    schema.find_column_name(field.field_id): {
+                    name: {
                         "column_size": column_sizes.get(field.field_id),
                         "value_count": value_counts.get(field.field_id),
                         "null_value_count": null_value_counts.get(field.field_id),
@@ -249,7 +259,7 @@ class InspectTable:
                         "lower_bound": _readable_bound(field.field_type, lower_bounds.get(field.field_id)),
                         "upper_bound": _readable_bound(field.field_type, upper_bounds.get(field.field_id)),
                     }
-                    for field in self.tbl.metadata.schema().fields
+                    for name, field in _readable_metrics_fields(schema).items()
                 }
 
                 partition = entry.data_file.partition
@@ -771,7 +781,7 @@ class InspectTable:
             lower_bounds = data_file.lower_bounds or {}
             upper_bounds = data_file.upper_bounds or {}
             readable_metrics = {
-                schema.find_column_name(field.field_id): {
+                name: {
                     "column_size": column_sizes.get(field.field_id),
                     "value_count": value_counts.get(field.field_id),
                     "null_value_count": null_value_counts.get(field.field_id),
@@ -779,7 +789,7 @@ class InspectTable:
                     "lower_bound": _readable_bound(field.field_type, lower_bounds.get(field.field_id)),
                     "upper_bound": _readable_bound(field.field_type, upper_bounds.get(field.field_id)),
                 }
-                for field in self.tbl.metadata.schema().fields
+                for name, field in _readable_metrics_fields(schema).items()
             }
             partition = data_file.partition
             # specs_struct guarantees all partition field IDs across specs are mapped to their latest names
@@ -851,8 +861,8 @@ class InspectTable:
         partition_record = self.tbl.metadata.specs_struct()
         pa_record_struct = schema_to_pyarrow(partition_record)
 
-        for field in self.tbl.metadata.schema().fields:
-            readable_metrics_struct.append(pa.field(field.name, _readable_metrics_struct(field.field_type), nullable=False))
+        for name, field in _readable_metrics_fields(self.tbl.metadata.schema()).items():
+            readable_metrics_struct.append(pa.field(name, _readable_metrics_struct(field.field_type), nullable=False))
 
         files_schema = pa.schema(
             [
