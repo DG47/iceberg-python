@@ -394,16 +394,16 @@ class Transaction:
         return self
 
     def _upgrade_table_version_updates(self, format_version: int) -> tuple[TableUpdate, ...]:
+        if format_version == self.table_metadata.format_version:
+            return ()
+
         if format_version not in {1, 2}:
             raise ValueError(f"Unsupported table format version: {format_version}")
 
         if format_version < self.table_metadata.format_version:
             raise ValueError(f"Cannot downgrade v{self.table_metadata.format_version} table to v{format_version}")
 
-        if format_version > self.table_metadata.format_version:
-            return (UpgradeFormatVersionUpdate(format_version=format_version),)
-
-        return ()
+        return (UpgradeFormatVersionUpdate(format_version=format_version),)
 
     def set_properties(self, properties: Properties = EMPTY_DICT, **kwargs: Any) -> Transaction:
         """Set properties.

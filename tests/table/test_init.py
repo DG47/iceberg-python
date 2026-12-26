@@ -1977,11 +1977,13 @@ def test_set_properties_format_version_upgrades(table_v1: Table) -> None:
     assert "format-version" not in transaction.table_metadata.properties
 
 
-def test_set_properties_same_format_version_is_noop(table_v2: Table) -> None:
-    transaction = table_v2.transaction()
-    transaction.set_properties({"format-version": "2"})
+@pytest.mark.parametrize("table_fixture", ["table_v2", "table_v3"])
+def test_set_properties_same_format_version_is_noop(table_fixture: str, request: pytest.FixtureRequest) -> None:
+    table: Table = request.getfixturevalue(table_fixture)
+    transaction = table.transaction()
+    transaction.set_properties({"format-version": str(table.format_version)})
 
-    assert transaction.table_metadata == table_v2.metadata
+    assert transaction.table_metadata == table.metadata
     assert transaction._updates == ()
 
 
